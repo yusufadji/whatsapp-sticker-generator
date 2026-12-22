@@ -7,6 +7,7 @@ import {
   Maximize2,
   Pause,
   Play,
+  Repeat,
   Scissors,
   ZoomIn,
   ZoomOut,
@@ -15,6 +16,7 @@ import { fetchWaveformPeaks } from "../api/client";
 import type { TranslationMap } from "../i18n/translations";
 import {
   formatTimecode,
+  getClipFrameCount,
   getSafeFps,
   getTotalFrames,
   snapTimeToFrame,
@@ -34,7 +36,9 @@ interface WaveformTimelineProps {
   isPlaying: boolean;
   onChangeRange: (start: number, end: number) => void;
   onSeek: (time: number) => void;
+  onScrubStart?: () => void;
   onTogglePlay: () => void;
+  onPlayClip: () => void;
   t: TranslationMap;
 }
 
@@ -75,7 +79,9 @@ export function WaveformTimeline({
   isPlaying,
   onChangeRange,
   onSeek,
+  onScrubStart,
   onTogglePlay,
+  onPlayClip,
   t,
 }: WaveformTimelineProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -95,6 +101,7 @@ export function WaveformTimeline({
   const [canvasTick, setCanvasTick] = useState(0);
 
   const [dragState, setDragState] = useState<
+    | { kind: "scrub" }
     | { kind: "start" }
     | { kind: "end" }
     | { kind: "window"; originX: number; origStart: number; origEnd: number }
@@ -163,7 +170,7 @@ export function WaveformTimeline({
   const startFrame = timeToFrameNumber(startTime, safeFps, safeDuration);
   const endFrame = timeToFrameNumber(endTime, safeFps, safeDuration);
   const playheadFrame = timeToFrameNumber(currentTime, safeFps, safeDuration);
-  const clipFrames = Math.max(1, endFrame - startFrame + 1);
+  const clipFrames = getClipFrameCount(startTime, endTime, safeFps);
 
   const clampViewport = useCallback(
     (nextStart: number, nextEnd: number): [number, number] => {
@@ -255,7 +262,7 @@ export function WaveformTimeline({
     ctx.scale(dpr, dpr);
     const w = rect.width;
     const h = rect.height;
-    const rulerH = 18;
+    const rulerH = 22;
     const waveTop = rulerH + 4;
     const waveH = h - waveTop - 4;
     const waveMid = waveTop + waveH / 2;
@@ -412,12 +419,14 @@ export function WaveformTimeline({
     [viewStart, visibleSpan, safeFps, safeDuration]
   );
 
-  // Pointer drag global untuk Start Handle, End Handle, Badan Jendela Trim, & Mini-Map Lens
+  // Pointer drag global untuk Scrub Playhead, Start/End Handle, Jendela Trim, & Mini-Map Lens
   useEffect(() => {
     if (!dragState) return;
 
     const handleMove = (ev: PointerEvent) => {
-      if (dragState.kind === "start") {
+      if (dragState.kind === "scrub") {
+        onSeek(clientXToVisibleTime(ev.clientX));
+      } else if (dragState.kind === "start") {
         const tVal = clientXToVisibleTime(ev.clientX);
         const clamped = Math.min(tVal, Math.max(0, endTime - MIN_CLIP_SECONDS));
         onChangeRange(clamped, endTime);
@@ -443,8 +452,10 @@ export function WaveformTimeline({
           Math.min(safeDuration - len, dragState.origStart + deltaSec)
         );
         const snappedStart = snapTimeToFrame(rawStart, safeFps, safeDuration);
-        const snappedEnd = Number(
-          Math.min(safeDuration, snappedStart + len).toFixed(3)
+        const snappedEnd = snapTimeToFrame(
+          Math.min(safeDuration, snappedStart + len),
+          safeFps,
+          safeDuration
         );
         onChangeRange(snappedStart, snappedEnd);
         onSeek(snappedStart);
@@ -522,8 +533,10 @@ export function WaveformTimeline({
   const handleSetStartAtPlayhead = () => {
     const snapped = snapTimeToFrame(currentTime, safeFps, safeDuration);
     if (snapped >= endTime - MIN_CLIP_SECONDS) {
-      const nextEnd = Number(
-        Math.min(safeDuration, snapped + Math.min(MAX_WA_SECONDS, 5.0)).toFixed(3)
+      const nextEnd = snapTimeToFrame(
+        Math.min(safeDuration, snapped + Math.min(MAX_WA_SECONDS, 5.0)),
+        safeFps,
+        safeDuration
       );
       onChangeRange(snapped, nextEnd);
     } else {
@@ -534,7 +547,11 @@ export function WaveformTimeline({
   const handleSetEndAtPlayhead = () => {
     const snapped = snapTimeToFrame(currentTime, safeFps, safeDuration);
     if (snapped <= startTime + MIN_CLIP_SECONDS) {
-      const nextStart = Number(Math.max(0, snapped - 3.0).toFixed(3));
+      const nextStart = snapTimeToFrame(
+        Math.max(0, snapped - 3.0),
+        safeFps,
+        safeDuration
+      );
       onChangeRange(nextStart, snapped);
     } else {
       onChangeRange(startTime, snapped);
@@ -622,6 +639,7 @@ export function WaveformTimeline({
           <button
             type="button"
             onClick={onTogglePlay}
+            title="Space"
             className="flex min-h-9 items-center gap-1.5 rounded-sm border px-3 text-xs font-semibold transition-colors"
             style={{
               backgroundColor: "var(--color-panel)",
@@ -635,6 +653,21 @@ export function WaveformTimeline({
               <Play className="size-3.5" aria-hidden="true" />
             )}
             <span>{isPlaying ? t.pauseClip : t.playClip}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onPlayClip}
+            title="Shift+Space"
+            className="flex min-h-9 items-center gap-1.5 rounded-sm border px-2.5 text-xs font-semibold transition-colors"
+            style={{
+              backgroundColor: "var(--color-panel)",
+              borderColor: "var(--color-border)",
+              color: "var(--color-action)",
+            }}
+          >
+            <Repeat className="size-3.5" aria-hidden="true" />
+            <span>{t.loopClip}</span>
           </button>
 
           <div
@@ -866,9 +899,14 @@ export function WaveformTimeline({
         ref={trackRef}
         onPointerDown={(ev) => {
           if (dragState) return;
+          ev.preventDefault();
+          onScrubStart?.();
+          setDragState({ kind: "scrub" });
           onSeek(clientXToVisibleTime(ev.clientX));
         }}
-        className="relative h-22 w-full cursor-pointer select-none overflow-hidden rounded-sm border"
+        className={`relative h-23 w-full select-none overflow-hidden rounded-sm border ${
+          dragState?.kind === "scrub" ? "cursor-ew-resize" : "cursor-pointer"
+        }`}
         style={{
           backgroundColor: "var(--color-panel)",
           borderColor: "var(--color-border)",
@@ -891,11 +929,12 @@ export function WaveformTimeline({
           </span>
         )}
 
-        {/* Draggable Active Trim Window */}
+        {/* Draggable Active Trim Window (starts below 22px ruler so ruler always scrubs freely) */}
         {winVisible && (
           <div
             onPointerDown={(ev) => {
               ev.stopPropagation();
+              onScrubStart?.();
               setDragState({
                 kind: "window",
                 originX: ev.clientX,
@@ -903,7 +942,7 @@ export function WaveformTimeline({
                 origEnd: endTime,
               });
             }}
-            className={`absolute top-4.5 bottom-0 border-y-2 ${
+            className={`absolute top-5.5 bottom-0 border-y-2 ${
               dragState?.kind === "window" ? "cursor-grabbing" : "cursor-grab"
             }`}
             style={{
@@ -931,27 +970,51 @@ export function WaveformTimeline({
           </div>
         )}
 
-        {/* Playhead Indicator */}
-        {playheadPctRaw >= 0 && playheadPctRaw <= 100 && (
-          <div
-            className="pointer-events-none absolute inset-y-0 w-0.5"
-            style={{
-              left: `${playheadPctRaw}%`,
-              backgroundColor: "var(--color-opus)",
-            }}
-          />
+        {/* Playhead Indicator + Draggable Ruler Pin (Kdenlive-style free scrub) */}
+        {playheadPctRaw >= -1 && playheadPctRaw <= 101 && (
+          <>
+            <div
+              className="pointer-events-none absolute inset-y-0 z-20 w-0.5"
+              style={{
+                left: `${playheadPctRaw}%`,
+                backgroundColor: "var(--color-opus)",
+              }}
+            />
+            <button
+              type="button"
+              aria-label="Scrub playhead"
+              onPointerDown={(ev) => {
+                ev.stopPropagation();
+                ev.preventDefault();
+                onScrubStart?.();
+                setDragState({ kind: "scrub" });
+                onSeek(clientXToVisibleTime(ev.clientX));
+              }}
+              className="absolute top-0 z-20 -ml-2.5 flex h-5.5 w-5 cursor-ew-resize items-start justify-center bg-transparent"
+              style={{ left: `${playheadPctRaw}%` }}
+            >
+              <span
+                className="mt-0.5 h-3.5 w-2.5 rounded-b-xs"
+                style={{
+                  backgroundColor: "var(--color-opus)",
+                  border: "1px solid var(--color-ground)",
+                }}
+              />
+            </button>
+          </>
         )}
 
-        {/* Start Trim Handle (44px touch target) */}
+        {/* Start Trim Handle (44px touch target, starts below 22px ruler) */}
         {startPctRaw >= -4 && startPctRaw <= 104 && (
           <button
             type="button"
             aria-label="Adjust trim start"
             onPointerDown={(ev) => {
               ev.stopPropagation();
+              onScrubStart?.();
               setDragState({ kind: "start" });
             }}
-            className="absolute top-4.5 bottom-0 -ml-5.5 flex w-11 cursor-ew-resize items-center justify-center bg-transparent"
+            className="absolute top-5.5 bottom-0 z-10 -ml-5.5 flex w-11 cursor-ew-resize items-center justify-center bg-transparent"
             style={{ left: `${startPctRaw}%` }}
           >
             <span
@@ -964,16 +1027,17 @@ export function WaveformTimeline({
           </button>
         )}
 
-        {/* End Trim Handle (44px touch target) */}
+        {/* End Trim Handle (44px touch target, starts below 22px ruler) */}
         {endPctRaw >= -4 && endPctRaw <= 104 && (
           <button
             type="button"
             aria-label="Adjust trim end"
             onPointerDown={(ev) => {
               ev.stopPropagation();
+              onScrubStart?.();
               setDragState({ kind: "end" });
             }}
-            className="absolute top-4.5 bottom-0 -ml-5.5 flex w-11 cursor-ew-resize items-center justify-center bg-transparent"
+            className="absolute top-5.5 bottom-0 z-10 -ml-5.5 flex w-11 cursor-ew-resize items-center justify-center bg-transparent"
             style={{ left: `${endPctRaw}%` }}
           >
             <span

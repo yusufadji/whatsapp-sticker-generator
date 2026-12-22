@@ -38,6 +38,7 @@ import type { TranslationMap } from "../i18n/translations";
 import { WaveformTimeline } from "./WaveformTimeline";
 import { SyncedStickerPreview } from "./SyncedStickerPreview";
 import {
+  getSafeFps,
   snapTimeToFrame,
   stepByFrames,
   timeToFrameNumber,
@@ -70,6 +71,7 @@ export function VideoStudio({
   const cropStageRef = useRef<HTMLDivElement | null>(null);
   const unsubRef = useRef<(() => void) | null>(null);
   const dragDepthRef = useRef<number>(0);
+  const playbackModeRef = useRef<"clip" | "free">("clip");
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -181,12 +183,34 @@ export function VideoStudio({
     }
   };
 
+  const handlePlayClip = useCallback(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    playbackModeRef.current = "clip";
+    vid.currentTime = startTime;
+    setCurrentTime(startTime);
+    void vid.play();
+    setIsPlaying(true);
+  }, [startTime]);
+
   const handleTogglePlay = useCallback(() => {
     const vid = videoRef.current;
     if (!vid) return;
     if (vid.paused) {
-      if (vid.currentTime < startTime || vid.currentTime >= endTime - 0.05) {
-        vid.currentTime = startTime;
+      const safeFps = getSafeFps(media?.fps ?? 30);
+      const halfFrame = 0.5 / safeFps;
+      const inActiveClip =
+        vid.currentTime >= startTime - 0.005 &&
+        vid.currentTime < endTime - halfFrame;
+
+      if (inActiveClip) {
+        playbackModeRef.current = "clip";
+      } else {
+        playbackModeRef.current = "free";
+        if (media && vid.currentTime >= media.duration - halfFrame) {
+          vid.currentTime = 0;
+          setCurrentTime(0);
+        }
       }
       void vid.play();
       setIsPlaying(true);
@@ -194,7 +218,15 @@ export function VideoStudio({
       vid.pause();
       setIsPlaying(false);
     }
-  }, [startTime, endTime]);
+  }, [media, startTime, endTime]);
+
+  const handleScrubStart = useCallback(() => {
+    const vid = videoRef.current;
+    if (vid && !vid.paused) {
+      vid.pause();
+      setIsPlaying(false);
+    }
+  }, []);
 
   const handleSeek = useCallback((sec: number) => {
     const vid = videoRef.current;
@@ -204,7 +236,31 @@ export function VideoStudio({
     }
   }, []);
 
-  // Shortcut keyboard: Space (Play), Panah (±1f / Shift ±10f), [ & ] (Set Mulai/Akhir)
+  // Loop preview 60Hz (requestAnimationFrame) agar batas akhir klip akurat per-frame
+  useEffect(() => {
+    if (!isPlaying || !media) return;
+    const safeFps = getSafeFps(media.fps);
+    const endGuard = Math.max(startTime + 0.02, endTime - 0.5 / safeFps);
+    let rafId = 0;
+
+    const tick = () => {
+      const vid = videoRef.current;
+      if (!vid || vid.paused) return;
+      const now = vid.currentTime;
+      if (playbackModeRef.current === "clip" && now >= endGuard) {
+        vid.currentTime = startTime;
+        setCurrentTime(startTime);
+      } else {
+        setCurrentTime(now);
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, media, startTime, endTime]);
+
+  // Shortcut keyboard: Space (Play/Free), Shift+Space (Loop Klip), Panah (±1f / Shift ±10f), [ & ]
   useEffect(() => {
     if (!media) return;
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -213,7 +269,11 @@ export function VideoStudio({
 
       if (ev.code === "Space") {
         ev.preventDefault();
-        handleTogglePlay();
+        if (ev.shiftKey) {
+          handlePlayClip();
+        } else {
+          handleTogglePlay();
+        }
       } else if (ev.code === "ArrowLeft") {
         ev.preventDefault();
         const delta = ev.shiftKey ? -10 : -1;
@@ -242,7 +302,7 @@ export function VideoStudio({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [media, currentTime, startTime, endTime, handleTogglePlay, handleSeek]);
+  }, [media, currentTime, startTime, endTime, handlePlayClip, handleTogglePlay, handleSeek]);
 
   // Drag handler untuk kotak custom crop 1:1
   useEffect(() => {
@@ -735,12 +795,11 @@ export function VideoStudio({
                     src={media.preview_url}
                     playsInline
                     onTimeUpdate={(ev) => {
-                      const v = ev.currentTarget;
-                      setCurrentTime(v.currentTime);
-                      if (!v.paused && v.currentTime >= endTime) {
-                        v.currentTime = startTime;
+                      if (ev.currentTarget.paused) {
+                        setCurrentTime(ev.currentTarget.currentTime);
                       }
                     }}
+                    onEnded={() => setIsPlaying(false)}
                     onPause={() => setIsPlaying(false)}
                     onPlay={() => setIsPlaying(true)}
                     className="block max-h-95 w-auto max-w-full"
@@ -803,12 +862,11 @@ export function VideoStudio({
                       src={media.preview_url}
                       playsInline
                       onTimeUpdate={(ev) => {
-                        const v = ev.currentTarget;
-                        setCurrentTime(v.currentTime);
-                        if (!v.paused && v.currentTime >= endTime) {
-                          v.currentTime = startTime;
+                        if (ev.currentTarget.paused) {
+                          setCurrentTime(ev.currentTarget.currentTime);
                         }
                       }}
+                      onEnded={() => setIsPlaying(false)}
                       onPause={() => setIsPlaying(false)}
                       onPlay={() => setIsPlaying(true)}
                       className={`size-full ${
@@ -1516,7 +1574,9 @@ export function VideoStudio({
           setEndTime(e);
         }}
         onSeek={handleSeek}
+        onScrubStart={handleScrubStart}
         onTogglePlay={handleTogglePlay}
+        onPlayClip={handlePlayClip}
         t={t}
       />
 

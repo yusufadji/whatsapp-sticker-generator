@@ -66,6 +66,7 @@ export interface TranslationMap {
   trimEnd: string;
   trimDuration: string;
   playClip: string;
+  loopClip: string;
   pauseClip: string;
   firstFrameTag: string;
   trimOverLimitTitle: string;
@@ -196,13 +197,14 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationMap> = {
     trimStart: "MULAI",
     trimEnd: "AKHIR",
     trimDuration: "DURASI",
-    playClip: "Putar Klip",
+    playClip: "Putar",
+    loopClip: "Loop Klip",
     pauseClip: "Jeda",
     firstFrameTag: "FRAME #1",
     trimOverLimitTitle: "Durasi klip melebihi batas WhatsApp 10.0 detik.",
     trimOverLimitReason: "WhatsApp menolak stiker animasi dan suara di atas 10 detik.",
     clampToTenBtn: "Potong ke 10.0s",
-    shortcutsHint: "Spasi: Putar · Panah: ±1f (Shift: ±10f) · [ / ]: Set Mulai/Akhir · Scroll: Zoom",
+    shortcutsHint: "Spasi: Putar · Shift+Spasi: Loop Klip · Panah: ±1f · [ / ]: Mulai/Akhir · Seret Ruler: Scrub",
     setStartHere: "Set Mulai",
     setEndHere: "Set Akhir",
     zoomIn: "Perbesar",
@@ -325,13 +327,14 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationMap> = {
     trimStart: "START",
     trimEnd: "END",
     trimDuration: "DURATION",
-    playClip: "Play Clip",
+    playClip: "Play",
+    loopClip: "Loop Clip",
     pauseClip: "Pause",
     firstFrameTag: "FRAME #1",
     trimOverLimitTitle: "Clip duration exceeds WhatsApp's 10.0s limit.",
     trimOverLimitReason: "WhatsApp rejects animated stickers and sounds longer than 10 seconds.",
     clampToTenBtn: "Clamp to 10.0s",
-    shortcutsHint: "Space: Play · Arrows: ±1f (Shift: ±10f) · [ / ]: Set Start/End · Scroll: Zoom",
+    shortcutsHint: "Space: Play · Shift+Space: Loop Clip · Arrows: ±1f · [ / ]: Start/End · Drag Ruler: Scrub",
     setStartHere: "Set Start",
     setEndHere: "Set End",
     zoomIn: "Zoom In",

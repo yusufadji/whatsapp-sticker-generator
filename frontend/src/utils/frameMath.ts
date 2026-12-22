@@ -18,6 +18,15 @@ export function timeToFrameNumber(
   return Math.min(totalFrames, Math.max(1, Math.round(clampedSec * safeFps) + 1));
 }
 
+export function getClipFrameCount(
+  startTime: number,
+  endTime: number,
+  fps: number
+): number {
+  const safeFps = getSafeFps(fps);
+  return Math.max(1, Math.round(Math.max(0, endTime - startTime) * safeFps));
+}
+
 export function snapTimeToFrame(
   seconds: number,
   fps: number,
@@ -27,7 +36,7 @@ export function snapTimeToFrame(
   const clampedSec = Math.max(0, Math.min(duration, seconds));
   const frameIdx = Math.round(clampedSec * safeFps);
   const snapped = Math.min(duration, Math.max(0, frameIdx / safeFps));
-  return Number(snapped.toFixed(3));
+  return Number(snapped.toFixed(6));
 }
 
 export function stepByFrames(
@@ -41,7 +50,7 @@ export function stepByFrames(
   const currentIdx = Math.round(seconds * safeFps);
   const targetSec = (currentIdx + deltaFrames) / safeFps;
   const clamped = Math.max(minTime, Math.min(maxTime, targetSec));
-  return Number(clamped.toFixed(3));
+  return Number(clamped.toFixed(6));
 }
 
 export function formatTimecode(seconds: number): string {
