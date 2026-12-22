@@ -192,10 +192,10 @@ def probe_media(file_path: str) -> MediaMetadata:
     format_name: str = str(fmt.get("format_name", "unknown"))
 
     return MediaMetadata(
-        duration=round(duration, 3),
+        duration=round(duration, 6),
         width=width,
         height=height,
-        fps=round(fps, 3),
+        fps=round(fps, 4),
         has_audio=has_audio,
         audio_codec=audio_codec,
         audio_sample_rate=audio_sample_rate,

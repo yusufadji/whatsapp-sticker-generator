@@ -148,7 +148,7 @@ def process_video_to_sound_sticker(
             max(MIN_DURATION_SECONDS, meta.duration - safe_start),
         )
     clamped_duration: float = round(
-        max(MIN_DURATION_SECONDS, min(MAX_DURATION_SECONDS, raw_duration)), 3
+        max(MIN_DURATION_SECONDS, min(MAX_DURATION_SECONDS, raw_duration)), 6
     )
 
     # Gunakan nama file murni berbasis timestamp milidetik (YYYYMMDDHHMMSSmmm)

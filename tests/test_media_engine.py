@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import subprocess
 import zipfile
 from pathlib import Path
 from typing import Dict
@@ -326,3 +327,108 @@ def test_sync_pipeline_and_pack_builder_zip_export(
         assert pack["animated_sticker_pack"] is True
         assert pack["stickers"][0]["sound_file"] == "sticker_01.opus"
         assert "sound_file" not in pack["stickers"][2]
+
+
+def test_frame_accurate_cut_no_plus_one_overshoot(tmp_path: Path) -> None:
+    """
+    Memastikan potongan video pada batas transisi adegan maupun durasi pecahan
+    (misal 14/30 = 0.466667s) tidak pernah mengalami kelebihan +1 frame atau
+    kebocoran frame dari adegan sebelum/sesudah batas trim.
+    """
+    scene_video = str(tmp_path / "two_scene_30fps.mp4")
+    # Buat video 30 FPS: detik 0.0..1.0 merah (30 frame), detik 1.0..2.0 biru (30 frame)
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=red:s=256x256:r=30:d=1.0",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=blue:s=256x256:r=30:d=1.0",
+        "-filter_complex",
+        "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+        "-map",
+        "[v]",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        "30",
+        scene_video,
+    ]
+    res_gen = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert res_gen.returncode == 0, res_gen.stderr
+
+    # Kasus A: Potong tepat di batas adegan merah [0.0, 1.0] -> tepat 30 frame, frame terakhir merah
+    out_a = str(tmp_path / "cut_scene_a.webp")
+    render_a = render_animated_webp(
+        video_path=scene_video,
+        output_path=out_a,
+        start_time=0.0,
+        duration=1.0,
+        src_width=256,
+        src_height=256,
+        source_fps=30.0,
+        framing=FramingConfig(mode="center_crop"),
+        fps_mode="manual",
+        manual_fps=30.0,
+        initial_quality=75,
+    )
+    assert render_a.status == 0
+    info_a = probe_webp_info(out_a)
+    assert info_a["frame_count"] == 30
+    with Image.open(out_a) as img_a:
+        img_a.seek(img_a.n_frames - 1)
+        r_a, _, b_a = img_a.convert("RGB").getpixel((256, 256))
+        assert r_a > 180 and b_a < 60
+
+    # Kasus B: Durasi pecahan 14/30 = 0.466667s (dulu .toFixed(3) jadi 0.467 -> 15 frame)
+    out_b = str(tmp_path / "cut_frac_b.webp")
+    render_b = render_animated_webp(
+        video_path=scene_video,
+        output_path=out_b,
+        start_time=0.0,
+        duration=round(14 / 30.0, 6),
+        src_width=256,
+        src_height=256,
+        source_fps=30.0,
+        framing=FramingConfig(mode="center_crop"),
+        fps_mode="manual",
+        manual_fps=30.0,
+        initial_quality=75,
+    )
+    assert render_b.status == 0
+    info_b = probe_webp_info(out_b)
+    assert info_b["frame_count"] == 14
+
+    # Kasus C: Awal non-nol [1.0, 2.0] -> tepat 30 frame biru (frame pertama & terakhir biru)
+    out_c = str(tmp_path / "cut_scene_c.webp")
+    render_c = render_animated_webp(
+        video_path=scene_video,
+        output_path=out_c,
+        start_time=1.0,
+        duration=1.0,
+        src_width=256,
+        src_height=256,
+        source_fps=30.0,
+        framing=FramingConfig(mode="center_crop"),
+        fps_mode="manual",
+        manual_fps=30.0,
+        initial_quality=75,
+    )
+    assert render_c.status == 0
+    info_c = probe_webp_info(out_c)
+    assert info_c["frame_count"] == 30
+    with Image.open(out_c) as img_c:
+        img_c.seek(0)
+        r_first, _, b_first = img_c.convert("RGB").getpixel((256, 256))
+        assert b_first > 180 and r_first < 60
+        img_c.seek(img_c.n_frames - 1)
+        r_last, _, b_last = img_c.convert("RGB").getpixel((256, 256))
+        assert b_last > 180 and r_last < 60

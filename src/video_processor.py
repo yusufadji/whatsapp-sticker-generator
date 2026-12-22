@@ -129,8 +129,9 @@ def build_framing_filter(
 
 def build_seek_args(video_path: str, start_time: float, duration: float) -> List[str]:
     """
-    Menyusun argumen input dan pemotongan waktu presisi (input seeking sebelum -i)
-    agar timestamp awal video dan audio sama-sama dimulai dari 0 dan tetap sinkron.
+    Menyusun argumen input dan pemotongan waktu presisi mikrodetik (input seeking
+    sebelum -i) agar timestamp awal video dan audio tetap sinkron tanpa error
+    pembulatan milidetik.
 
     Args:
         video_path (str): Path ke file video sumber.
@@ -140,19 +141,53 @@ def build_seek_args(video_path: str, start_time: float, duration: float) -> List
     Returns:
         List[str]: Daftar argumen FFmpeg untuk input dan pemotongan akurat.
     """
-    safe_start: float = max(0.0, start_time)
+    safe_start: float = max(0.0, float(start_time))
     safe_duration: float = max(
-        MIN_DURATION_SECONDS, min(MAX_DURATION_SECONDS, duration)
+        0.03, min(MAX_DURATION_SECONDS + 0.005, float(duration))
     )
 
     return [
         "-ss",
-        f"{safe_start:.3f}",
+        f"{safe_start:.6f}",
         "-i",
         video_path,
         "-t",
-        f"{safe_duration:.3f}",
+        f"{safe_duration:.6f}",
     ]
+
+
+def _compute_video_frame_guard(
+    start_time: float,
+    duration: float,
+    target_fps: float,
+) -> Tuple[float, float, int]:
+    """
+    Menghitung jendela guard-band mikrodetik dan batas frame maksimal (-frames:v)
+    untuk decoder video agar frame pada batas PTS >= end_time tidak bocor masuk
+    menjadi +1 frame ekstra akibat pembulatan float atau timescale container.
+
+    Args:
+        start_time (float): Waktu mulai klip dalam detik.
+        duration (float): Durasi eksak klip dalam detik.
+        target_fps (float): Target FPS output Animated WebP.
+
+    Returns:
+        Tuple[float, float, int]: (guarded_start, guarded_duration, expected_frames).
+    """
+    safe_start: float = max(0.0, float(start_time))
+    safe_duration: float = max(0.03, min(MAX_DURATION_SECONDS, float(duration)))
+    safe_fps: float = max(1.0, float(target_fps))
+
+    # Geser awal -0.5 ms untuk menyerap jitter timescale tanpa menarik frame sebelumnya
+    guarded_start: float = max(0.0, safe_start - 0.0005) if safe_start > 0.0 else 0.0
+    start_shift: float = safe_start - guarded_start
+
+    # Kurangi akhir video 1.5 ms agar decoder berhenti sebelum PTS frame berikutnya
+    guarded_duration: float = max(0.03, (safe_duration + start_shift) - 0.0015)
+
+    # Kunci batas frame output secara eksplisit sesuai durasi eksak dan target FPS
+    expected_frames: int = max(1, int(round(safe_duration * safe_fps)))
+    return guarded_start, guarded_duration, expected_frames
 
 
 def _select_webp_encoder() -> str:
@@ -227,7 +262,12 @@ def _encode_single_webp_pass(
     Returns:
         Tuple[int, int, str]: (status_code, size_bytes, error_message).
     """
-    vf_chain: str = f"{framing_filter},fps={fps:.2f},setpts=PTS-STARTPTS"
+    guarded_start, guarded_duration, expected_frames = _compute_video_frame_guard(
+        start_time=start_time,
+        duration=duration,
+        target_fps=fps,
+    )
+    vf_chain: str = f"{framing_filter},setpts=PTS-STARTPTS,fps={fps:.4f}"
     pix_fmt_args: List[str] = (
         ["-pix_fmt", "yuva420p"] if "format=rgba" in framing_filter else []
     )
@@ -237,10 +277,12 @@ def _encode_single_webp_pass(
         "-nostats",
         "-loglevel",
         "error",
-        *build_seek_args(video_path, start_time, duration),
+        *build_seek_args(video_path, guarded_start, guarded_duration),
         "-vf",
         vf_chain,
         *pix_fmt_args,
+        "-frames:v",
+        str(expected_frames),
         "-c:v",
         encoder,
         "-loop",
