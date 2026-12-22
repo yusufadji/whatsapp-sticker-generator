@@ -1,83 +1,143 @@
-# WhatsApp Sticker Generator (FFmpeg Pro)
+# WhatsApp Sticker Sound Studio (v3.0)
 
-![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)
-![GitHub license](https://img.shields.io/badge/license-MIT-blue.svg)
-![Python](https://img.shields.io/badge/python-3.x-blue.svg)
-![Platform](https://img.shields.io/badge/platform-Windows-green.svg)
-![FFmpeg](https://img.shields.io/badge/FFmpeg-Required-orange.svg)
+![Version](https://img.shields.io/badge/version-3.0.0-brightgreen.svg)
+![License](https://img.shields.io/badge/license-MIT-blue.svg)
+![Python](https://img.shields.io/badge/python-3.10+-blue.svg)
+![React](https://img.shields.io/badge/frontend-React%20%2B%20Vite%20%2B%20Tailwind-142820.svg)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-libwebp%20%2B%20libopus-orange.svg)
 
-## 🌟 Overview
-**WhatsApp Sticker Generator** is a desktop application built with Python that allows you to easily create animated stickers for WhatsApp from any video file. It features a user-friendly GUI with drag-and-drop support, video trimming, and automatic compression to ensure your stickers meet WhatsApp's strict file size limits (< 500 KB).
+## Overview
 
-## ✨ About the Project
-This project simplifies the process of creating high-quality animated WebP stickers. Instead of manually using command-line tools, this app provides:
-- **Drag & Drop**: Simply drop your video file into the app.
-- **Batch Processing**: Process an entire folder of videos in one click.
-- **Video Preview & Trimming**: Choose exactly which part of the video you want to turn into a sticker using an interactive range slider.
-- **Adaptive Quality Search (v2.0)**: The app uses mathematical interpolation to find the highest quality that stays under 500 KB with minimal iterations.
-- **Auto-Cleanup**: Only valid stickers are kept in the output folder; oversized or failed files are automatically deleted.
-- **Interactive Logs**: Monitor the rendering and compression process in real-time.
+**WhatsApp Sticker Sound Studio (v3.0)** *(audit dokumentasi terakhir: 2026-12-22)* adalah platform Web Full-Stack Hybrid (**Python FastAPI + React/Vite/Tailwind CSS**) untuk mengubah video menjadi **WhatsApp Animated Sound Stickers** (resmi WhatsApp Android `2.26.48.10+`):
 
-## ⚙️ Getting Started
+- **Sinkronisasi Visual `.webp` + Audio `.opus`**: Memecah klip video (`<= 10.0 detik`) secara presisi (input seeking sebelum `-i`) menjadi Animated `.webp` (`512×512`, `<= 500 KB`) dan audio Ogg `.opus` (`mono`, `48 kHz`, normalisasi `loudnorm`, bebas gap Ogg granule via `aresample=48000:async=1:first_pts=0`, `<= 256 KB`) dengan verifikasi selisih durasi (*sync drift*).
+- **FPS-First Auto Smart Ladder + Galloping-Secant**: Memprioritaskan FPS tertinggi (`<= source_fps`) terlebih dahulu dengan menurunkan kualitas WebP hingga batas Floor pilihan pengguna (bawaan `Q1` untuk kelancaran gerak di chat WA, tersedia preset cepat `Q1` / `Q15` / `Q35` dengan indikator live `Q`), menggunakan encoder `libwebp` + scaling `bicubic` bersih (`-compression_level 4`) dan optimasi **Galloping Bracket + Safeguarded Secant** hingga konvergensi eksak di bawah 500 KB (`>= 99%` atau tepat `low_q + 1 == high_q`), serta baru turun tangga FPS (`29.97 -> 25 -> 24 -> 15 -> 12 -> 10 -> 8 FPS`) bila klip panjang (hingga 10 detik) masih melebihi 500 KB — ditambah **Manual FPS Preset Override**.
+- **Flexible Framing 1:1 & Drag-and-Drop Aktif**: Mendukung `Center Crop`, `Fit + Transparent Pad` (kanal alpha `RGBA` asli tanpa memotong subjek), `Custom Crop/Zoom 1:1` interaktif, serta drag-and-drop pengganti video langsung di atas Single Studio yang sedang aktif.
+- **Precision Waveform Timeline + Synced Preview**: Pratinjau `<video>` native dengan gelombang audio Web Audio API, tanda `FRAME #1` (thumbnail istirahat WhatsApp), penjaga batas `10.0 detik`, dan pemutar **WebP + Opus serentak** di atas 4 latar chat (Dark, Light, Pattern, Transparent).
+- **Batch Queue & Official Pack Builder**: Unggah multi-video hingga 30 klip sekaligus, lalu susun menjadi **WhatsApp Sticker Pack ZIP** siap pakai (`contents.json`, `tray_icon.png` `96×96 <= 50 KB`, emoji 1–3, `accessibility_text` maks 255 karakter, dan validator resmi WhatsApp sebelum ekspor).
+- **Hybrid Deployment**: Jalankan lokal dengan satu perintah (`python main.py`, otomatis membuka browser) atau deploy ke server publik menggunakan `Dockerfile` / `docker-compose.yml` (dilengkapi isolasi sesi UUID, batas ukuran unggahan, antrean konkurensi FFmpeg, dan pembersihan TTL otomatis).
+- **Bilingual (ID/EN) & Dark/Light Mode**: Mengusung sistem desain **"The Cassette J-Card"** (lihat [DESIGN.md](DESIGN.md) & [PRODUCT.md](PRODUCT.md)).
 
-Follow these instructions to set up the project on your local machine.
+> Script GUI desktop Tkinter v2.0 lama (`main_tkinter.py` & `main_discord_tkinter.py`) tetap diarsipkan di folder `legacy/`.
 
-### Prerequisites
-- **Python 3.x**: [Download Python](https://www.python.org/downloads/)
-- **FFmpeg**: This tool is **required** for video processing.
-  - **Windows**: Download from [ffmpeg.org](https://ffmpeg.org/download.html), extract, and add the `bin` folder to your System PATH.
-  - **Linux/macOS**: Use your package manager (e.g., `sudo apt install ffmpeg` or `brew install ffmpeg`).
+---
 
-### Installation
-1. **Clone the repository**:
+## Prerequisites
+
+- **Python 3.10+**: [python.org](https://www.python.org/downloads/)
+- **FFmpeg & FFprobe** (wajib mendukung encoder `libwebp` / `libwebp_anim` dan `libopus`):
+  - **Windows**: Unduh build lengkap dari [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) atau [ffmpeg.org](https://ffmpeg.org/download.html), ekstrak, dan tambahkan folder `bin/` ke System `PATH`.
+  - **Linux/macOS**: `sudo apt install ffmpeg` atau `brew install ffmpeg`.
+- **Node.js 20+** *(hanya diperlukan jika membangun ulang frontend dari sumber)*: [nodejs.org](https://nodejs.org/)
+
+---
+
+## Quick Start (Lokal)
+
+1. **Clone repositori**:
    ```sh
    git clone https://github.com/yusufadji/whatsapp-sticker-generator.git
    cd whatsapp-sticker-generator
    ```
 
-2. **Set up a Virtual Environment** (Recommended):
+2. **Buat dan aktifkan Virtual Environment Python**:
    ```sh
-   # Create virtual environment
-   python -m venv venv
-
-   # Activate virtual environment
-   # On Windows:
-   .\venv\Scripts\activate
-   # On Linux/macOS:
-   source venv/bin/activate
+   python -m venv .venv
+   # Windows PowerShell:
+   .\.venv\Scripts\Activate.ps1
+   # Linux/macOS:
+   source .venv/bin/activate
    ```
 
-3. **Install dependencies**:
+3. **Pasang dependensi backend**:
    ```sh
    pip install -r requirements.txt
    ```
 
-## 📝 Usage
-1. **Run the application**:
+4. **Build frontend (sekali saja, atau setiap mengubah UI)**:
+   ```sh
+   cd frontend
+   npm install
+   npm run build
+   cd ..
+   ```
+
+5. **Jalankan Studio Web**:
    ```sh
    python main.py
    ```
-2. **Import Video**: Drag and drop a video file into the "Drag & Drop Video Di Sini" area.
-3. **Select Range**: Use the green slider handles to select the start and end points of your sticker. You can preview the frames using the bottom slider.
-4. **Set Initial Quality**: Enter a starting quality value (default is 75).
-5. **Render**: Click **"Render Stiker WA"**. The app will process the video and automatically try to fit it under 500 KB using the adaptive algorithm.
-6. **Batch Mode**: Click **"Pilih Folder (Batch)"** to select a folder containing multiple videos. The app will process all videos using the same adaptive logic (starting at quality 75).
-7. **Output**: Once finished, click **"Buka Folder Output"** to see your new `.webp` stickers.
+   Browser akan terbuka otomatis ke `http://127.0.0.1:8000`.
 
-## 🤝 Contributing
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any contributions you make are **greatly appreciated**.
+### Opsi CLI `main.py`
+- `python main.py --port 8080` — ubah port server.
+- `python main.py --no-browser` — jalankan tanpa membuka browser otomatis.
+- `python main.py --mode public --host 0.0.0.0` — aktifkan mode publik (menonaktifkan penyimpanan lokal ke `output/`).
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+---
 
-## ⚖️ License
+## Deploy Publik dengan Docker
+
+```sh
+docker compose up --build -d
+```
+Server siap diakses di `http://localhost:8000` (variabel lingkungan: `APP_MODE`, `APP_PORT`, `MAX_UPLOAD_MB`, `SESSION_TTL_SECONDS`, `MAX_CONCURRENT_JOBS`).
+
+---
+
+## Cara Memakai Hasil Pack ZIP di WhatsApp Android
+
+1. Buka tab **Pack Builder**, kumpulkan **3–30 stiker**, buat `tray_icon.png` (`96×96 <= 50 KB`), isi metadata (`name`, `identifier`, `publisher`, `image_data_version`) dan emoji, lalu pastikan semua indikator **Validator Resmi WhatsApp** hijau.
+2. Klik **Ekspor WhatsApp Pack (.zip)**.
+3. Ekstrak `contents.json` beserta folder `<identifier>/` ke dalam proyek resmi Android `SampleStickerApp/app/src/main/assets/`.
+4. Pastikan `app/build.gradle` menyertakan `noCompress "webp", "opus", "m4a"` dan perangkat uji memakai **WhatsApp Android v2.26.48.10+**.
+
+---
+
+## Menjalankan Pengujian Otomatis
+
+```sh
+pytest tests/ -v
+```
+
+---
+
+## Struktur Proyek & Peta Rute API
+
+```text
+whatsapp-sticker-generator/
+├── main.py                      # Entry point FastAPI / Uvicorn (auto-open browser di mode lokal)
+├── src/
+│   ├── config.py                # Konstanta spesifikasi resmi WA, FPS ladder, & konfigurasi runtime
+│   ├── helpers.py               # Cache codec FFmpeg, sanitasi filename WA, SessionWorkspaceManager (TTL)
+│   ├── media_probe.py           # Inspeksi ringan FFprobe (video/Opus) & Pillow (frame Animated WebP)
+│   ├── video_processor.py       # Framing 512x512, encoder libwebp, FPS-First Galloping-Secant
+│   ├── audio_processor.py       # Encoder Ogg Opus gapless (loudnorm + aresample 48kHz + auto bitrate)
+│   ├── sync_pipeline.py         # Orkestrator sinkron .webp + .opus + pengukuran sync drift
+│   ├── pack_builder.py          # Generator tray_icon 96x96, validator resmi WA, & ekspor ZIP Pack
+│   └── api/                     # FastAPI app, REST routes, SSE JobManager, & skema Pydantic
+├── frontend/                    # React + Vite + TypeScript + Tailwind CSS v4 ("The Cassette J-Card")
+├── tests/                       # Suite pytest E2E (media engine, Galloping-Secant, pack, & API)
+├── legacy/                      # Arsip GUI desktop Tkinter v2.0 & mode Discord
+├── DESIGN.md / PRODUCT.md       # Spesifikasi produk & sistem desain
+├── Dockerfile                   # Multi-stage Node 22 + Python 3.11 + FFmpeg (non-root)
+└── docker-compose.yml           # Orkestrasi deploy publik siap pakai
+```
+
+**Endpoint API Utama (`/api`):**
+- `GET /api/health` — Cek kesiapan FFmpeg, FFprobe, codec (`libwebp`, `libopus`), dan batas WA.
+- `POST /api/media/upload` — Unggah 1 atau banyak video ke sesi UUID + probe metadata.
+- `GET /api/media/{session_id}/{bucket}/{filename}` — Streaming media (mendukung HTTP `Range`).
+- `POST /api/render/single` & `POST /api/render/batch` — Antrean render sinkron terbatas semaphore.
+- `GET /api/jobs/{job_id}/events` & `POST /api/jobs/{job_id}/cancel` — Progres SSE real-time & batal.
+- `GET /api/download/{session_id}/bundle` — Unduh pasangan `.webp` + `.opus` dalam ZIP ringkas.
+- `POST /api/pack/tray-icon/upload`, `/from-sticker`, `/validate`, & `/export` — Penyusun & validator Pack resmi.
+
+---
+
+## License
+
 Distributed under the MIT License. See `LICENSE` for more information.
 
-## 👤 Contact
+## Contact
+
 [@yusufadji_asli](https://instagram.com/yusufadji_asli)
-
-Project Link: [https://github.com/yusufadji/whatsapp-sticker-generator](https://github.com/yusufadji/whatsapp-sticker-generator)
-
