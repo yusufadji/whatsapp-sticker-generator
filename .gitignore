@@ -1,15 +1,48 @@
-# cache
-__pycache__
+# Python cache & build
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
 
-# Agents
-.agents
-.gemini
+# Virtual environments
+.venv/
+venv/
 
-# Environment variables
-.env
+# AI agent local tooling & hooks
+.agents/
+.gemini/
+.codex/
+.impeccable/config.local.json
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/review/
 
-# Virtual environment
-.venv
-
-# Output
+# Development & runtime artifacts
+references/
+temp_sessions/
 output/
+*.log
+
+# Frontend dependencies, build & TypeScript incremental cache
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Custom article for portfolio
+article.md
+
+# Impeccable local state, context & ephemeral output
+.impeccable/
+DESIGN.md
+PRODUCT.md
